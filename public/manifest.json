@@ -1,0 +1,16 @@
+{
+  "name": "TakeOff AI",
+  "short_name": "TakeOff AI",
+  "start_url": "/luislandroid/",
+  "scope": "/luislandroid/",
+  "display": "standalone",
+  "background_color": "#F4F6F8",
+  "theme_color": "#0F2A43",
+  "icons": [
+    {
+      "src": "/luislandroid/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

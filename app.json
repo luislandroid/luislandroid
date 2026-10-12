@@ -36,6 +36,9 @@
         }
       ]
     ],
-    "scheme": "takeoff"
+    "scheme": "takeoff",
+    "experiments": {
+      "baseUrl": "/luislandroid"
+    }
   }
 }

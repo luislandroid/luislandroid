@@ -22,6 +22,14 @@ Um único código em Expo / React Native roda no **Android**, no **iOS** e na **
 - **Orçamento**: quantidades × preço, custo direto, BDI e total. Exporta em **PDF** e em **planilha CSV** (abre no Excel).
 - Os dados ficam salvos no próprio aparelho (AsyncStorage, mais arquivos no celular ou IndexedDB na web).
 
+## Usar no iPhone/Android pela web
+
+A versão web é publicada automaticamente no GitHub Pages a cada push:
+**https://luislandroid.github.io/luislandroid/**
+
+No iPhone, abra o link no Safari e toque em **Compartilhar → Adicionar à Tela de Início**. O app ganha ícone e abre em tela cheia.
+No Android, abra no Chrome e use o menu **⋮ → Adicionar à tela inicial**.
+
 ## Como rodar
 
 ```bash
