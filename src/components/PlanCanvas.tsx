@@ -11,6 +11,10 @@ export type Shape = {
   label?: string;
   selected?: boolean;
   dashed?: boolean;
+  /** Espessura da linha em pixels de tela (padrão 2,5; 4 se selecionada). */
+  width?: number;
+  /** Desloca o rótulo (pixels de tela) — ex.: TAG acima do símbolo. */
+  labelDy?: number;
 };
 
 type Props = {
@@ -43,7 +47,7 @@ export function PlanCanvas({ uri, width, height, zoom, shapes, draft, calib = []
 
   const renderShape = (sh: Shape, isDraft = false) => {
     const stroke = sh.color;
-    const sw = px(sh.selected ? 4 : 2.5);
+    const sw = px(sh.width ?? (sh.selected ? 4 : 2.5));
     const dash = sh.dashed || isDraft ? `${px(8)},${px(5)}` : undefined;
     const pts = sh.points.map((p) => `${p.x},${p.y}`).join(' ');
     const handles = (isDraft || sh.selected) && sh.type !== 'count';
@@ -85,7 +89,7 @@ export function PlanCanvas({ uri, width, height, zoom, shapes, draft, calib = []
               <SvgText
                 key={halo ? 'halo' : 'text'}
                 x={centroid(sh.points).x}
-                y={centroid(sh.points).y}
+                y={centroid(sh.points).y + px(sh.labelDy ?? 0)}
                 fontSize={px(13)}
                 fontWeight="bold"
                 fontFamily="Arial, Helvetica, sans-serif"

@@ -50,15 +50,25 @@ Tarefas:
 
 Seja preciso nas coordenadas; o usuário vai revisar o resultado sobre a planta.`;
 
+async function call<T>(settings: Settings, fn: (client: Anthropic) => Promise<T>): Promise<T> {
+  const client = new Anthropic({ apiKey: settings.apiKey, dangerouslyAllowBrowser: true });
+  try {
+    return await fn(client);
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) throw new Error('Chave da API inválida.');
+    if (err instanceof Anthropic.RateLimitError) throw new Error('Limite de uso da API atingido. Tente de novo em instantes.');
+    if (err instanceof Anthropic.APIConnectionError) throw new Error('Sem conexão com a API da Anthropic.');
+    if (err instanceof Anthropic.APIError) throw new Error(`Erro da API (${err.status}): ${err.message}`);
+    throw err;
+  }
+}
+
 export async function runAiTakeoff(imageUri: string, settings: Settings) {
   if (!settings.apiKey) throw new Error('Configure sua chave da API da Anthropic em Configurações.');
   const img = await normalizeImage(imageUri, AI_MAX_SIDE, 0.9);
 
-  const client = new Anthropic({ apiKey: settings.apiKey, dangerouslyAllowBrowser: true });
-
-  let response;
-  try {
-    response = await client.beta.messages.parse({
+  const response = await call(settings, (client) =>
+    client.beta.messages.parse({
       model: settings.model || DEFAULT_MODEL,
       max_tokens: 16000,
       system: SYSTEM,
@@ -77,14 +87,8 @@ export async function runAiTakeoff(imageUri: string, settings: Settings) {
           ],
         },
       ],
-    });
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) throw new Error('Chave da API inválida.');
-    if (err instanceof Anthropic.RateLimitError) throw new Error('Limite de uso da API atingido. Tente de novo em instantes.');
-    if (err instanceof Anthropic.APIConnectionError) throw new Error('Sem conexão com a API da Anthropic.');
-    if (err instanceof Anthropic.APIError) throw new Error(`Erro da API (${err.status}): ${err.message}`);
-    throw err;
-  }
+    }),
+  );
 
   if (response.stop_reason === 'refusal') throw new Error('A IA recusou analisar esta imagem.');
   if (response.stop_reason === 'max_tokens') throw new Error('Resposta da IA incompleta. Tente uma planta menor ou recortada.');
@@ -97,4 +101,56 @@ export async function runAiTakeoff(imageUri: string, settings: Settings) {
 /** Converte as coordenadas da imagem enviada à IA para as da planta salva. */
 export function rescale(p: Point, factor: number): Point {
   return { x: p.x * factor, y: p.y * factor };
+}
+
+// ---------------------------------------------------------------------------
+// Rotas de cabos: localizar equipamentos e eletrocalhas existentes na planta.
+
+const LocateSchema = z.object({
+  equipment: z.array(z.object({ tag: z.string(), x: z.number(), y: z.number() })),
+  trays: z.array(z.object({ points: z.array(PointSchema) })),
+  notes: z.string(),
+});
+
+const LOCATE_SYSTEM = `Você é um projetista elétrico/instrumentação que lê plantas (layouts) de instalações industriais e prediais.
+Você recebe a imagem de uma planta e devolve posições em coordenadas de PIXEL dessa imagem (origem no canto superior esquerdo, x para a direita, y para baixo).
+
+Tarefas:
+1. equipment: para cada TAG da lista fornecida que aparecer na planta, devolva o TAG exatamente como na lista e o ponto no centro do símbolo do equipamento ao qual ele se refere (não o centro do texto, quando o símbolo estiver claro). Não invente posições para TAGs que não estão visíveis.
+2. trays: se a planta mostrar eletrocalhas, leitos, perfilados ou bandejas de cabos (containment), devolva cada um como polilinha pelo eixo, só com trechos horizontais e verticais. Se não houver, devolva lista vazia.
+3. notes: observações curtas em português.`;
+
+export type AiLocate = z.infer<typeof LocateSchema>;
+
+export async function runAiLocate(imageUri: string, settings: Settings, tags: string[]) {
+  if (!settings.apiKey) throw new Error('Configure sua chave da API da Anthropic em Ajustes.');
+  const img = await normalizeImage(imageUri, AI_MAX_SIDE, 0.9);
+  const list = tags.slice(0, 300).join(', ');
+  const response = await call(settings, (client) =>
+    client.beta.messages.parse({
+      model: settings.model || DEFAULT_MODEL,
+      max_tokens: 16000,
+      system: LOCATE_SYSTEM,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'high', format: betaZodOutputFormat(LocateSchema) },
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img.base64 } },
+            {
+              type: 'text',
+              text: `A imagem tem ${img.width} x ${img.height} pixels.\nTAGs procurados: ${list || '(nenhum: só detecte as eletrocalhas)'}`,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  if (response.stop_reason === 'refusal') throw new Error('A IA recusou analisar esta imagem.');
+  if (response.stop_reason === 'max_tokens') throw new Error('Resposta da IA incompleta.');
+  const result = response.parsed_output;
+  if (!result) throw new Error('A IA não devolveu um resultado válido.');
+  return { result, aiWidth: img.width };
 }

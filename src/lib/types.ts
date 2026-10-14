@@ -48,6 +48,48 @@ export type Project = {
   sheets: Sheet[];
   items: Item[];
   measurements: Measurement[];
+  /** Módulo de cabos: equipamentos localizados na planta, cable schedule e eletrocalhas existentes. */
+  equipment?: Equipment[];
+  cables?: Cable[];
+  trays?: Tray[];
+  routing?: RoutingSettings;
+};
+
+/** Equipamento (painel, motor, caixa de passagem...) identificado pelo TAG. */
+export type Equipment = {
+  id: string;
+  tag: string;
+  /** Planta e posição (pixels da imagem). Sem posição = ainda não localizado. */
+  sheetId?: string;
+  pos?: Point;
+  source: 'pdf' | 'ai' | 'manual';
+};
+
+/** Uma linha do cable schedule. */
+export type Cable = {
+  id: string;
+  tag: string;
+  from: string;
+  to: string;
+  type?: string;
+  size?: string;
+  /** Comprimento informado no schedule (m), se houver. */
+  length?: number;
+};
+
+/** Trecho de eletrocalha / leito já previsto na planta (desenhado ou detectado pela IA). Sempre ortogonal. */
+export type Tray = {
+  id: string;
+  sheetId: string;
+  points: Point[];
+  source: 'manual' | 'ai';
+};
+
+export type RoutingSettings = {
+  /** Folga sobre o comprimento roteado, em %. */
+  slackPct: number;
+  /** Descida/subida em cada ponta (do leito até o equipamento), em m. */
+  dropM: number;
 };
 
 export type Settings = {

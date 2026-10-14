@@ -20,6 +20,12 @@ Um único código em Expo / React Native roda no **Android**, no **iOS** e na **
   Você revisa o resultado sobreposto à planta (em roxo), escolhe o que aplicar e ele vira medição normal, que pode ser editada.
 - **Itens de orçamento** com preço unitário, % de perda e cor.
 - **Orçamento**: quantidades × preço, custo direto, BDI e total. Exporta em **PDF** e em **planilha CSV** (abre no Excel).
+- **Cabos e rotas de eletrocalha** (aba **Cabos** do projeto):
+  - lê o **cable schedule** em Excel (.xlsx/.xls/.ods), CSV ou PDF. As colunas de TAG, origem (From/De), destino (To/Para), tipo, seção e comprimento são reconhecidas sozinhas, em português ou inglês, e dá para corrigir antes de importar;
+  - lê o **PDF da planta** e localiza cada equipamento pelo TAG escrito no desenho (inclusive textos girados e TAGs quebrados em dois pedaços). Quando o mesmo TAG aparece várias vezes, fica o rótulo junto ao símbolo, e não a lista do carimbo. Em PDF escaneado, o **✦ Localizar com IA** acha os equipamentos e as eletrocalhas desenhadas. Também dá para posicionar manualmente;
+  - **gera as rotas**: os cabos seguem eletrocalhas ortogonais (só trechos horizontais e verticais). Se a planta já tem eletrocalhas, desenhadas por você ou detectadas pela IA, elas são usadas. Onde não há essa informação, o app propõe um tronco principal na direção em que os equipamentos se espalham, com derivações até cada um (árvore de Steiner retilínea). Assim os cabos compartilham os mesmos leitos, como um projetista lançaria;
+  - mostra a ocupação de cada trecho (quantos cabos e quais), o comprimento estimado de cada cabo (com folga % e descida em cada ponta), exporta tudo em **CSV** e lança as eletrocalhas usadas no orçamento.
+  - Arquivos de exemplo para testar: `public/exemplos/` (também aparecem como links na aba Cabos).
 - Os dados ficam salvos no próprio aparelho (AsyncStorage, mais arquivos no celular ou IndexedDB na web).
 
 ## Usar no iPhone/Android pela web
@@ -56,8 +62,12 @@ src/app/                 telas (Expo Router)
   settings.tsx           chave da API / modelo
   project/[id].tsx       abas Plantas · Itens · Orçamento
   takeoff/[projectId].tsx  tela de medição sobre a planta
+  routing/[projectId].tsx  rotas de cabos sobre a planta
 src/components/          PlanCanvas (planta + SVG), revisão da IA, editor de item, UI
 src/lib/                 tipos, geometria, store, IA, importação, relatórios
+  schedule.ts            leitura do cable schedule e localização de TAGs no texto do PDF
+  routing.ts             rede de eletrocalhas e roteamento dos cabos
+  cableImport.web.ts     abre Excel/CSV/PDF no navegador
 ```
 
 ## Uso rápido
@@ -66,3 +76,13 @@ src/lib/                 tipos, geometria, store, IA, importação, relatórios
 2. Abra a planta e, em **📐 Escala**, toque nas pontas de uma cota e digite a medida.
 3. Escolha um item no topo e toque na planta para medir. Ou toque em **✦ Takeoff IA**.
 4. Veja o total na aba **Orçamento** e exporte em PDF ou CSV.
+
+### Rotas de cabos
+
+1. Na aba **Cabos**, importe o cable schedule (Excel, CSV ou PDF) e confira as colunas.
+2. Clique em **Ler equipamentos do PDF** e escolha o PDF da planta. As páginas com equipamentos viram plantas.
+3. Calibre a escala da planta (tela de medição, **📐 Escala**) para ter os comprimentos em metros.
+4. **Abrir rotas na planta**: toque num cabo para ver o caminho, ou num trecho para ver quais cabos passam nele.
+   Se já existe eletrocalha no corredor, desenhe com **▭ Eletrocalha**: as rotas passam a usá-la.
+   Equipamento não encontrado? Use **📍 Posicionar** ou **✦ Localizar com IA**.
+5. **Exportar rotas (CSV)**: cada cabo com o comprimento estimado e os trechos por onde passa, mais a ocupação de cada trecho.

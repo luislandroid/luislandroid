@@ -4,6 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { money, qty } from './format';
 import { summarize } from './geometry';
+import { STATUS_LABEL, type RoutingResult } from './routing';
 import type { Project } from './types';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -75,11 +76,9 @@ export function reportCsv(project: Project) {
   return '﻿' + lines.join('\n');
 }
 
-export async function exportCsv(project: Project) {
-  const csv = reportCsv(project);
-  const name = `orcamento-${project.name.replace(/[^\w-]+/g, '_')}.csv`;
+async function downloadText(name: string, text: string, dialogTitle: string) {
   if (Platform.OS === 'web') {
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = name;
@@ -90,6 +89,59 @@ export async function exportCsv(project: Project) {
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
   file.create();
-  file.write(csv);
-  await Sharing.shareAsync(file.uri, { mimeType: 'text/csv', dialogTitle: 'Exportar planilha' });
+  file.write(text);
+  await Sharing.shareAsync(file.uri, { mimeType: 'text/csv', dialogTitle });
+}
+
+const safeName = (t: string) => t.replace(/[^\w-]+/g, '_');
+
+export async function exportCsv(project: Project) {
+  await downloadText(`orcamento-${safeName(project.name)}.csv`, reportCsv(project), 'Exportar planilha');
+}
+
+/** Cable schedule com as rotas: comprimento estimado e trechos de eletrocalha por cabo, mais a ocupação de cada trecho. */
+export function cableCsv(project: Project, result: RoutingResult) {
+  const f = (n: number | null | undefined) => (n == null ? '' : n.toFixed(2).replace('.', ','));
+  const q = (t: string | undefined) => `"${(t ?? '').replace(/"/g, '""')}"`;
+  const sheetName = new Map(project.sheets.map((s) => [s.id, s.name]));
+  const lines = [
+    ['Cabo', 'De', 'Para', 'Tipo', 'Seção', 'Planta', 'Situação', 'Comprimento estimado (m)', 'Comprimento no schedule (m)', 'Rota (trechos)']
+      .map(q)
+      .join(';'),
+    ...result.routes.map((r) =>
+      [
+        q(r.cable.tag),
+        q(r.cable.from),
+        q(r.cable.to),
+        q(r.cable.type),
+        q(r.cable.size),
+        q(r.sheetId ? sheetName.get(r.sheetId) : ''),
+        q(STATUS_LABEL[r.status]),
+        f(r.lengthM),
+        f(r.cable.length),
+        q(r.edges.join(' > ')),
+      ].join(';'),
+    ),
+    '',
+    ['Trecho', 'Planta', 'Tipo', 'Comprimento (m)', 'Nº de cabos', 'Cabos'].map(q).join(';'),
+  ];
+  for (const [sheetId, net] of result.networks) {
+    const ppm = project.sheets.find((s) => s.id === sheetId)?.pixelsPerMeter;
+    for (const e of net.edges)
+      lines.push(
+        [
+          q(e.id),
+          q(sheetName.get(sheetId)),
+          q(e.kind === 'tray' ? 'Existente' : 'Proposto'),
+          f(ppm ? e.len / ppm : null),
+          String(e.cables.length),
+          q(e.cables.join(', ')),
+        ].join(';'),
+      );
+  }
+  return '\uFEFF' + lines.join('\n');
+}
+
+export async function exportCableCsv(project: Project, result: RoutingResult) {
+  await downloadText(`rotas-${safeName(project.name)}.csv`, cableCsv(project, result), 'Exportar rotas');
 }

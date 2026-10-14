@@ -1,6 +1,7 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { CablesTab } from '../../components/CablesTab';
 import { ItemEditor } from '../../components/ItemEditor';
 import { Button, C, Card, Field, confirm, notify, s } from '../../components/ui';
 import { useImageUri } from '../../components/useImageUri';
@@ -13,7 +14,7 @@ import { exportCsv, exportPdf } from '../../lib/report';
 import { useProject } from '../../lib/store';
 import type { Item, Project, Sheet } from '../../lib/types';
 
-type Tab = 'plantas' | 'itens' | 'orcamento';
+type Tab = 'plantas' | 'itens' | 'orcamento' | 'cabos';
 
 export default function ProjectScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,6 +39,7 @@ export default function ProjectScreen() {
             ['plantas', `Plantas (${project.sheets.length})`],
             ['itens', `Itens (${project.items.length})`],
             ['orcamento', 'Orçamento'],
+            ['cabos', `Cabos (${project.cables?.length ?? 0})`],
           ] as const
         ).map(([key, label]) => (
           <Pressable
@@ -59,6 +61,7 @@ export default function ProjectScreen() {
         {tab === 'plantas' && <SheetsTab project={project} update={update} />}
         {tab === 'itens' && <ItemsTab project={project} update={update} />}
         {tab === 'orcamento' && <BudgetTab project={project} update={update} />}
+        {tab === 'cabos' && <CablesTab project={project} update={update} />}
       </ScrollView>
     </View>
   );
@@ -88,12 +91,15 @@ function SheetsTab({ project, update }: TabProps) {
   };
 
   const remove = async (sheet: Sheet) => {
-    if (!(await confirm(`Excluir a planta "${sheet.name}"?`, 'As medições dela também serão apagadas.'))) return;
+    if (!(await confirm(`Excluir a planta "${sheet.name}"?`, 'As medições, eletrocalhas e posições de equipamentos dela também serão apagadas.')))
+      return;
     await deleteImage(sheet.imageRef);
     update((p) => ({
       ...p,
       sheets: p.sheets.filter((x) => x.id !== sheet.id),
       measurements: p.measurements.filter((m) => m.sheetId !== sheet.id),
+      equipment: p.equipment?.map((e) => (e.sheetId === sheet.id ? { ...e, sheetId: undefined, pos: undefined } : e)),
+      trays: p.trays?.filter((x) => x.sheetId !== sheet.id),
     }));
   };
 
