@@ -1,9 +1,9 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { AiReviewPanel, type AiReview } from '../../components/AiReviewPanel';
 import { ItemEditor } from '../../components/ItemEditor';
-import { PlanCanvas, type Shape } from '../../components/PlanCanvas';
+import { PlanCanvas, type Editable, type Shape } from '../../components/PlanCanvas';
 import { Button, C, Chip, PromptModal, notify, s } from '../../components/ui';
 import { useImageUri } from '../../components/useImageUri';
 import { rescale, runAiTakeoff } from '../../lib/ai';
@@ -13,6 +13,12 @@ import { useProject, useStore } from '../../lib/store';
 import type { Item, Measurement, Point, Project, Sheet } from '../../lib/types';
 
 type Tool = 'pan' | 'measure' | 'scale';
+
+/** Ações que o "Desfazer" reverte, da mais recente para a mais antiga. */
+type HistoryEntry =
+  | { kind: 'add'; ids: string[] }
+  | { kind: 'delete'; measurement: Measurement }
+  | { kind: 'edit'; measurement: Measurement };
 
 export default function TakeoffScreen() {
   const { projectId, sheet: sheetParam } = useLocalSearchParams<{ projectId: string; sheet?: string }>();
@@ -66,18 +72,16 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showList, setShowList] = useState(false);
   const [newItem, setNewItem] = useState<Item | null>(null);
-  const [box, setBox] = useState({ w: 0, h: 0 });
-  /** Zoom relativo ao "ajustar à tela". */
-  const [zoomMul, setZoomMul] = useState(1);
+  const [selectedVertex, setSelectedVertex] = useState<number | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [renaming, setRenaming] = useState(false);
+  const [changingItem, setChangingItem] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [review, setReview] = useState<AiReview | null>(null);
 
   const item = project.items.find((i) => i.id === activeItemId) ?? project.items[0];
   const setActiveItemId = onSelectItem;
   const ppm = sheet.pixelsPerMeter;
-
-  const fitZoom = box.w ? Math.min(box.w / sheet.width, box.h / sheet.height) : 0;
-  const zoom = fitZoom * zoomMul;
 
   const sheetMeasurements = useMemo(() => project.measurements.filter((m) => m.sheetId === sheet.id), [project.measurements, sheet.id]);
   const itemsById = useMemo(() => new Map(project.items.map((i) => [i.id, i])), [project.items]);
@@ -109,10 +113,23 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
     review.counts.forEach((c, i) => c.checked && shapes.push({ id: `ai-c${i}`, type: 'count', points: c.points, color: '#7C3AED' }));
   }
 
-  const addMeasurement = (m: Omit<Measurement, 'id' | 'sheetId'>) =>
-    update((p) => ({ ...p, measurements: [...p.measurements, { ...m, id: uid(), sheetId: sheet.id }] }));
+  const pushHistory = (h: HistoryEntry) => setHistory((hs) => [...hs.slice(-49), h]);
 
-  const onTap = (pt: Point) => {
+  const addMeasurement = (m: Omit<Measurement, 'id' | 'sheetId'>) => {
+    const id = uid();
+    update((p) => ({ ...p, measurements: [...p.measurements, { ...m, id, sheetId: sheet.id }] }));
+    pushHistory({ kind: 'add', ids: [id] });
+  };
+
+  const patchMeasurement = (id: string, patch: Partial<Measurement>) =>
+    update((p) => ({ ...p, measurements: p.measurements.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
+
+  const select = (id: string | null) => {
+    setSelectedId(id);
+    setSelectedVertex(null);
+  };
+
+  const onTap = (pt: Point, zoom: number) => {
     if (review) return;
     if (tool === 'scale') {
       const next = calib.length >= 2 ? [pt] : [...calib, pt];
@@ -121,7 +138,7 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
       return;
     }
     if (tool === 'pan') {
-      setSelectedId(hitTest(pt, sheetMeasurements, 12 / zoom)?.id ?? null);
+      select(hitTest(pt, sheetMeasurements, 16 / zoom)?.id ?? null);
       return;
     }
     if (!item) return notify('Crie um item de orçamento primeiro.');
@@ -174,7 +191,7 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
         roomItemId: project.items.find((i) => i.type === 'area')?.id ?? null,
       });
       setDraft([]);
-      setSelectedId(null);
+      select(null);
     } catch (e) {
       notify('Takeoff com IA', (e as Error).message);
     } finally {
@@ -216,6 +233,7 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
         }
         for (const pt of c.points) ms.push({ id: uid(), sheetId: sheet.id, itemId: it.id, type: 'count', points: [pt], source: 'ai' });
       }
+      if (ms.length) pushHistory({ kind: 'add', ids: ms.map((m) => m.id) });
       return { ...p, items, sheets, measurements: [...p.measurements, ...ms] };
     });
     setReview(null);
@@ -223,15 +241,59 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
   };
 
   const selected = sheetMeasurements.find((m) => m.id === selectedId);
+  const selectedItem = selected ? itemsById.get(selected.itemId) : undefined;
   const deleteMeasurement = (id: string) => {
-    update((p) => ({ ...p, measurements: p.measurements.filter((m) => m.id !== id) }));
-    if (selectedId === id) setSelectedId(null);
+    const m = project.measurements.find((x) => x.id === id);
+    if (m) pushHistory({ kind: 'delete', measurement: m });
+    update((p) => ({ ...p, measurements: p.measurements.filter((x) => x.id !== id) }));
+    if (selectedId === id) select(null);
+  };
+  const removeSelectedVertex = () => {
+    if (!selected || selectedVertex == null) return;
+    pushHistory({ kind: 'edit', measurement: selected });
+    patchMeasurement(selected.id, { points: selected.points.filter((_, i) => i !== selectedVertex) });
+    setSelectedVertex(null);
   };
   const undoLast = () => {
     if (draft.length) return setDraft((d) => d.slice(0, -1));
-    const last = sheetMeasurements[sheetMeasurements.length - 1];
-    if (last) deleteMeasurement(last.id);
+    const last = history[history.length - 1];
+    if (!last) return;
+    setHistory((hs) => hs.slice(0, -1));
+    setSelectedVertex(null);
+    update((p) => {
+      if (last.kind === 'add') return { ...p, measurements: p.measurements.filter((m) => !last.ids.includes(m.id)) };
+      if (last.kind === 'delete') return { ...p, measurements: [...p.measurements, last.measurement] };
+      return { ...p, measurements: p.measurements.map((m) => (m.id === last.measurement.id ? last.measurement : m)) };
+    });
   };
+
+  // Pontos arrastáveis: o desenho em andamento ou a medição selecionada.
+  const minPoints = (type: Measurement['type']) => (type === 'area' ? 3 : type === 'linear' ? 2 : 1);
+  const editable: Editable | null =
+    review || tool === 'scale'
+      ? null
+      : draft.length && item
+        ? {
+            points: draft,
+            color: item.color,
+            closed: item.type === 'area',
+            onChange: setDraft,
+            // Tocar no primeiro ponto fecha o polígono.
+            onVertexTap: (i) => (i === 0 && item.type === 'area' && draft.length >= 3 ? finishDraft() : undefined),
+          }
+        : selected && tool === 'pan'
+          ? {
+              points: selected.points,
+              color: selectedItem?.color ?? '#999',
+              closed: selected.type === 'area',
+              insertable: selected.type !== 'count',
+              selectedVertex,
+              onStart: () => pushHistory({ kind: 'edit', measurement: selected }),
+              onChange: (points) => patchMeasurement(selected.id, { points }),
+              onVertexTap: (i) => setSelectedVertex((v) => (v === i ? null : i)),
+            }
+          : null;
+  const sameTypeItems = selected ? project.items.filter((i) => i.type === selected.type) : [];
 
   const list = (
     <View style={{ flex: 1 }}>
@@ -258,7 +320,7 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
                       <Pressable
                         key={m.id}
                         onPress={() => {
-                          setSelectedId(m.id);
+                          select(m.id);
                           setTool('pan');
                         }}
                         style={{
@@ -290,12 +352,15 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
         ? 'Calibrar escala: toque no início de uma cota conhecida.'
         : 'Agora toque no fim da cota.'
       : tool === 'pan'
-        ? 'Arraste para navegar. Toque numa medição para selecionar.'
+        ? selected
+          ? 'Arraste os pontos para ajustar. Toque num ponto ◌ para criar um vértice.'
+          : 'Toque numa medição para selecionar e editar.'
         : item?.type === 'count'
           ? `Toque em cada ocorrência de "${item.name}" para contar.`
           : item?.type === 'area'
             ? 'Toque nos cantos do ambiente e depois em Concluir.'
             : 'Toque nos pontos da linha e depois em Concluir.';
+  const gestureHint = 'Um dedo arrasta · dois dedos dão zoom';
 
   return (
     <View style={{ flex: 1 }}>
@@ -357,14 +422,14 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
       </View>
 
       <View style={{ flex: 1, flexDirection: 'row' }}>
-        <View style={{ flex: 1 }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-          {uri && zoom ? (
+        <View style={{ flex: 1 }}>
+          {uri ? (
             <PlanCanvas
               uri={uri}
               width={sheet.width}
               height={sheet.height}
-              zoom={zoom}
               shapes={shapes}
+              editable={editable}
               draft={item && draft.length ? { id: 'draft', type: item.type, points: draft, color: item.color } : null}
               calib={tool === 'scale' ? calib : []}
               onTap={onTap}
@@ -388,6 +453,7 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
               <Text style={{ color: ppm ? '#86EFAC' : '#FCD34D', fontSize: 12, marginTop: 2 }}>
                 {ppm ? `Escala: 1 m = ${qty(ppm)} px` : '⚠ Sem escala — áreas e comprimentos não são calculados'}
               </Text>
+              <Text style={{ color: '#94A3B8', fontSize: 11, marginTop: 2 }}>{gestureHint}</Text>
             </View>
           </View>
 
@@ -399,13 +465,27 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
               <Button title="Concluir" small onPress={finishDraft} />
             </View>
           ) : selected ? (
-            <View style={styles.floatBar}>
-              <Text style={{ color: C.text, fontWeight: '800', flex: 1 }} numberOfLines={1}>
-                {itemsById.get(selected.itemId)?.name}
-                {selected.label ? ` · ${selected.label}` : ''} — {fmtQ(selected)}
-              </Text>
-              <Button title="Excluir" small variant="danger" onPress={() => deleteMeasurement(selected.id)} />
-              <Button title="Fechar" small variant="ghost" onPress={() => setSelectedId(null)} />
+            <View style={[styles.floatBar, { flexDirection: 'column', alignItems: 'stretch' }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: selectedItem?.color, marginRight: 8 }} />
+                <Text style={{ color: C.text, fontWeight: '800', flex: 1 }} numberOfLines={1}>
+                  {selectedItem?.name}
+                  {selected.label ? ` · ${selected.label}` : ''} — {fmtQ(selected)}
+                </Text>
+                <Pressable onPress={() => select(null)} hitSlop={10} style={{ paddingHorizontal: 6 }}>
+                  <Text style={{ color: C.muted, fontWeight: '800', fontSize: 16 }}>✕</Text>
+                </Pressable>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 8 }}>
+                {sameTypeItems.length > 1 ? (
+                  <Button title="Trocar item" small variant="ghost" onPress={() => setChangingItem(true)} />
+                ) : null}
+                {selected.type !== 'count' ? <Button title="Nome" small variant="ghost" onPress={() => setRenaming(true)} /> : null}
+                {selectedVertex != null && selected.points.length > minPoints(selected.type) ? (
+                  <Button title="Remover ponto" small variant="ghost" onPress={removeSelectedVertex} />
+                ) : null}
+                <Button title="Excluir" small variant="danger" onPress={() => deleteMeasurement(selected.id)} />
+              </ScrollView>
             </View>
           ) : null}
 
@@ -450,7 +530,7 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
         showsHorizontalScrollIndicator={false}
       >
         <ToolBtn
-          label="✋ Navegar"
+          label="👆 Selecionar"
           active={tool === 'pan'}
           onPress={() => {
             setTool('pan');
@@ -464,7 +544,7 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
           onPress={() => {
             setTool('measure');
             setCalib([]);
-            setSelectedId(null);
+            select(null);
           }}
         />
         <ToolBtn
@@ -474,13 +554,10 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
             setTool('scale');
             setDraft([]);
             setCalib([]);
-            setSelectedId(null);
+            select(null);
           }}
         />
         <View style={{ width: 1, height: 24, backgroundColor: '#334E68', marginHorizontal: 4 }} />
-        <ToolBtn label="－" onPress={() => setZoomMul((z) => Math.max(0.5, z / 1.4))} />
-        <ToolBtn label="＋" onPress={() => setZoomMul((z) => Math.min(12, z * 1.4))} />
-        <ToolBtn label="⤢ Ajustar" onPress={() => setZoomMul(1)} />
         <ToolBtn label="↶ Desfazer" onPress={undoLast} />
         {!wide ? (
           <ToolBtn label={`☰ Lista (${sheetMeasurements.length})`} active={showList} onPress={() => setShowList((v) => !v)} />
@@ -506,6 +583,44 @@ function SheetTakeoff({ project, sheet, update, onSelectSheet, activeItemId, onS
           setTool('measure');
         }}
       />
+
+      <PromptModal
+        visible={renaming}
+        title="Nome da medição"
+        message="Ex.: Sala, Quarto 1, Parede norte"
+        initial={selected?.label ?? ''}
+        onCancel={() => setRenaming(false)}
+        onSubmit={(text) => {
+          setRenaming(false);
+          if (!selected) return;
+          pushHistory({ kind: 'edit', measurement: selected });
+          patchMeasurement(selected.id, { label: text.trim() || undefined });
+        }}
+      />
+
+      <Modal visible={changingItem && !!selected} transparent animationType="fade" onRequestClose={() => setChangingItem(false)}>
+        <Pressable style={s.backdrop} onPress={() => setChangingItem(false)}>
+          <View style={s.dialog}>
+            <Text style={s.dialogTitle}>Mover para o item</Text>
+            {sameTypeItems.map((it) => (
+              <Pressable
+                key={it.id}
+                onPress={() => {
+                  setChangingItem(false);
+                  if (!selected || it.id === selected.itemId) return;
+                  pushHistory({ kind: 'edit', measurement: selected });
+                  patchMeasurement(selected.id, { itemId: it.id });
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderColor: C.border }}
+              >
+                <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: it.color, marginRight: 10 }} />
+                <Text style={{ flex: 1, color: C.text, fontWeight: it.id === selected?.itemId ? '800' : '500' }}>{it.name}</Text>
+                {it.id === selected?.itemId ? <Text style={{ color: C.primary, fontWeight: '800' }}>✓</Text> : null}
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
 
       {newItem ? (
         <ItemEditor

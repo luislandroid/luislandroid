@@ -52,12 +52,8 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
   const [selTag, setSelTag] = useState<string | null>(null);
   const [listTab, setListTab] = useState<'cabos' | 'equip'>('cabos');
   const [showList, setShowList] = useState(false);
-  const [box, setBox] = useState({ w: 0, h: 0 });
-  const [zoomMul, setZoomMul] = useState(1);
   const [aiBusy, setAiBusy] = useState(false);
 
-  const fitZoom = box.w ? Math.min(box.w / sheet.width, box.h / sheet.height) : 0;
-  const zoom = fitZoom * zoomMul;
   const ppm = sheet.pixelsPerMeter;
 
   const result = useMemo(() => routeProject(project), [project]);
@@ -122,8 +118,8 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
     }
   };
 
-  const onTap = (pt: Point) => {
-    const tol = 14 / zoom;
+  const onTap = (pt: Point, zoom: number) => {
+    const tol = 16 / zoom;
     if (tool === 'place') {
       if (tagInfo) placeTag(tagInfo, pt);
       else notify('Escolha um equipamento na lista.');
@@ -214,7 +210,13 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
           <Pressable
             key={k}
             onPress={() => setListTab(k)}
-            style={{ flex: 1, padding: 12, alignItems: 'center', borderBottomWidth: 3, borderColor: listTab === k ? C.primary : 'transparent' }}
+            style={{
+              flex: 1,
+              padding: 12,
+              alignItems: 'center',
+              borderBottomWidth: 3,
+              borderColor: listTab === k ? C.primary : 'transparent',
+            }}
           >
             <Text style={{ fontWeight: '800', color: listTab === k ? C.text : C.muted }}>{label}</Text>
           </Pressable>
@@ -265,13 +267,22 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
                   else if (t.located && t.eq?.sheetId) onSelectSheet(t.eq.sheetId);
                   else setTool('place');
                 }}
-                style={{ paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', backgroundColor: t.key === selTag ? '#FEF2F2' : undefined }}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  flexDirection: 'row',
+                  backgroundColor: t.key === selTag ? '#FEF2F2' : undefined,
+                }}
               >
                 <Text style={{ flex: 1, fontWeight: '700', color: C.text }} numberOfLines={1}>
                   {t.tag}
                 </Text>
                 <Text style={{ fontSize: 12, color: here ? C.ok : t.located ? C.muted : '#B45309' }}>
-                  {here ? `✓ ${t.eq?.source === 'ai' ? 'IA' : t.eq?.source === 'manual' ? 'manual' : 'PDF'}` : t.located ? 'outra planta' : '⚠ localizar'}
+                  {here
+                    ? `✓ ${t.eq?.source === 'ai' ? 'IA' : t.eq?.source === 'manual' ? 'manual' : 'PDF'}`
+                    : t.located
+                      ? 'outra planta'
+                      : '⚠ localizar'}
                   {t.cables ? ` · ${t.cables} cabo(s)` : ''}
                 </Text>
               </Pressable>
@@ -306,7 +317,9 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
               style={{ paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }}
             >
               {aiBusy ? <ActivityIndicator color="#fff" style={{ marginRight: 6 }} /> : null}
-              <Text style={{ color: '#FDBA74', fontWeight: '800', fontSize: 15 }}>{aiBusy ? 'Analisando…' : wide ? '✦ Localizar com IA' : '✦ IA'}</Text>
+              <Text style={{ color: '#FDBA74', fontWeight: '800', fontSize: 15 }}>
+                {aiBusy ? 'Analisando…' : wide ? '✦ Localizar com IA' : '✦ IA'}
+              </Text>
             </Pressable>
           ),
         }}
@@ -317,20 +330,26 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12 }}>
             {project.sheets.map((x) => {
               const n = (project.equipment ?? []).filter((e) => e.sheetId === x.id && e.pos).length;
-              return <Chip key={x.id} label={`📄 ${x.name}${n ? ` (${n})` : ''}`} active={x.id === sheet.id} onPress={() => onSelectSheet(x.id)} />;
+              return (
+                <Chip
+                  key={x.id}
+                  label={`📄 ${x.name}${n ? ` (${n})` : ''}`}
+                  active={x.id === sheet.id}
+                  onPress={() => onSelectSheet(x.id)}
+                />
+              );
             })}
           </ScrollView>
         </View>
       ) : null}
 
       <View style={{ flex: 1, flexDirection: 'row' }}>
-        <View style={{ flex: 1 }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-          {uri && zoom ? (
+        <View style={{ flex: 1 }}>
+          {uri ? (
             <PlanCanvas
               uri={uri}
               width={sheet.width}
               height={sheet.height}
-              zoom={zoom}
               shapes={shapes}
               draft={draft.length ? { id: 'draft', type: 'linear', points: draft, color: '#475569', width: 4 } : null}
               onTap={onTap}
@@ -340,7 +359,15 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
           )}
 
           <View style={{ position: 'absolute', top: 8, left: 8, right: 8, alignItems: 'flex-start' }} pointerEvents="box-none">
-            <View style={{ backgroundColor: 'rgba(15,42,67,0.92)', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '100%' }}>
+            <View
+              style={{
+                backgroundColor: 'rgba(15,42,67,0.92)',
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                maxWidth: '100%',
+              }}
+            >
               <Text style={{ color: '#fff', fontWeight: '600' }}>{hint}</Text>
               <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 2 }}>
                 <Text style={{ color: '#FBBF24' }}>━ proposta</Text> · <Text style={{ color: '#CBD5E1' }}>━ existente</Text> ·{' '}
@@ -348,7 +375,9 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
               </Text>
               {!ppm ? (
                 <Pressable onPress={() => router.push(`/takeoff/${project.id}?sheet=${sheet.id}`)}>
-                  <Text style={{ color: '#FCD34D', fontSize: 12, marginTop: 2 }}>⚠ Planta sem escala — toque para calibrar e ter metros</Text>
+                  <Text style={{ color: '#FCD34D', fontSize: 12, marginTop: 2 }}>
+                    ⚠ Planta sem escala — toque para calibrar e ter metros
+                  </Text>
                 </Pressable>
               ) : null}
             </View>
@@ -484,9 +513,6 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
           }}
         />
         <View style={{ width: 1, height: 24, backgroundColor: '#334E68', marginHorizontal: 4 }} />
-        <ToolBtn label="－" onPress={() => setZoomMul((z) => Math.max(0.5, z / 1.4))} />
-        <ToolBtn label="＋" onPress={() => setZoomMul((z) => Math.min(12, z * 1.4))} />
-        <ToolBtn label="⤢ Ajustar" onPress={() => setZoomMul(1)} />
         {!wide ? <ToolBtn label="☰ Lista" active={showList} onPress={() => setShowList((v) => !v)} /> : null}
       </ScrollView>
     </View>

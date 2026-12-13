@@ -123,8 +123,7 @@ function touches(s: Seg, t: Seg) {
 function joinComponents(segs: Seg[], horizontalFirst: boolean) {
   const comp = segs.map((_, i) => i);
   const find = (i: number): number => (comp[i] === i ? i : (comp[i] = find(comp[i])));
-  for (let i = 0; i < segs.length; i++)
-    for (let j = i + 1; j < segs.length; j++) if (touches(segs[i], segs[j])) comp[find(i)] = find(j);
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) if (touches(segs[i], segs[j])) comp[find(i)] = find(j);
 
   for (;;) {
     const root = find(0);

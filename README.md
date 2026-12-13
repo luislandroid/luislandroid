@@ -77,6 +77,17 @@ src/lib/                 tipos, geometria, store, IA, importação, relatórios
 3. Escolha um item no topo e toque na planta para medir. Ou toque em **✦ Takeoff IA**.
 4. Veja o total na aba **Orçamento** e exporte em PDF ou CSV.
 
+### Gestos na planta
+
+- **Um dedo arrasta** a planta; **dois dedos** dão zoom em pinça. Na web, a roda do mouse dá zoom. Os botões ＋ － ⤢ ficam à direita.
+- Ao desenhar uma área, **toque no primeiro ponto** para fechar o polígono. Os pontos do desenho podem ser arrastados antes de concluir.
+- Em **👆 Selecionar**, toque numa medição para editá-la:
+  - arraste os vértices para ajustar;
+  - arraste ou toque nos pontos ◌ do meio dos lados para criar um vértice;
+  - toque num vértice e use **Remover ponto**;
+  - use **Nome** para dar um nome à medição e **Trocar item** para movê-la para outro item do mesmo tipo.
+- **↶ Desfazer** volta a última medição criada, editada ou excluída.
+
 ### Rotas de cabos
 
 1. Na aba **Cabos**, importe o cable schedule (Excel, CSV ou PDF) e confira as colunas.

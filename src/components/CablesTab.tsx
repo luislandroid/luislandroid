@@ -126,7 +126,13 @@ export function CablesTab({ project, update }: Props) {
           <Text style={{ color: C.text, fontWeight: '700', marginBottom: 6 }}>Quer testar? Baixe os arquivos de exemplo:</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {EXAMPLES.map(([file, label]) => (
-              <Button key={file} title={label} small variant="ghost" onPress={() => window.open(`${BASE_URL}/exemplos/${file}`, '_blank')} />
+              <Button
+                key={file}
+                title={label}
+                small
+                variant="ghost"
+                onPress={() => window.open(`${BASE_URL}/exemplos/${file}`, '_blank')}
+              />
             ))}
           </View>
         </Card>

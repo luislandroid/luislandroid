@@ -105,7 +105,18 @@ export function cableCsv(project: Project, result: RoutingResult) {
   const q = (t: string | undefined) => `"${(t ?? '').replace(/"/g, '""')}"`;
   const sheetName = new Map(project.sheets.map((s) => [s.id, s.name]));
   const lines = [
-    ['Cabo', 'De', 'Para', 'Tipo', 'Seção', 'Planta', 'Situação', 'Comprimento estimado (m)', 'Comprimento no schedule (m)', 'Rota (trechos)']
+    [
+      'Cabo',
+      'De',
+      'Para',
+      'Tipo',
+      'Seção',
+      'Planta',
+      'Situação',
+      'Comprimento estimado (m)',
+      'Comprimento no schedule (m)',
+      'Rota (trechos)',
+    ]
       .map(q)
       .join(';'),
     ...result.routes.map((r) =>

@@ -91,7 +91,12 @@ function SheetsTab({ project, update }: TabProps) {
   };
 
   const remove = async (sheet: Sheet) => {
-    if (!(await confirm(`Excluir a planta "${sheet.name}"?`, 'As medições, eletrocalhas e posições de equipamentos dela também serão apagadas.')))
+    if (
+      !(await confirm(
+        `Excluir a planta "${sheet.name}"?`,
+        'As medições, eletrocalhas e posições de equipamentos dela também serão apagadas.',
+      ))
+    )
       return;
     await deleteImage(sheet.imageRef);
     update((p) => ({

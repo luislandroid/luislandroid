@@ -264,8 +264,7 @@ export function locateTags(items: TextItem[], tags: string[]): FoundTag[] {
       }
     }
   } else {
-    for (const line of lines)
-      for (const m of line.upper.matchAll(GENERIC_TAG)) consider(m[0], line, m.index!, m.index! + m[0].length);
+    for (const line of lines) for (const m of line.upper.matchAll(GENERIC_TAG)) consider(m[0], line, m.index!, m.index! + m[0].length);
   }
   return [...best.values()].map((b) => b.found);
 }
