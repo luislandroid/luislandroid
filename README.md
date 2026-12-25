@@ -48,6 +48,26 @@ Os projetos ficam salvos só no aparelho (no navegador, no IndexedDB/localStorag
 
 Dica: se você usa o app pela tela de início do iPhone, faça backup de vez em quando — apagar os dados do Safari apaga os projetos.
 
+## Sincronizar com o GitHub
+
+Em **Ajustes → Sincronizar com o GitHub**, os projetos e plantas passam a ser guardados num repositório **privado** seu,
+e ficam iguais no iPhone, no computador e no Android.
+
+1. Crie um repositório privado só para os dados (ex.: `takeoff-dados`). O app recusa repositórios públicos.
+2. Crie um token *Fine-grained* em GitHub → Settings → Developer settings → Personal access tokens:
+   *Only select repositories* → o repositório acima; *Permissions* → **Contents: Read and write**.
+3. No app, cole `usuario/repositorio` e o token, e toque em **Conectar**. Repita em cada aparelho.
+
+Como funciona:
+
+- Sincroniza ao abrir o app, ~15 s depois de cada alteração e no botão **⟳ Sincronizar** da tela inicial.
+- No repositório: `projects/<id>.json` (um arquivo por projeto) e `images/<id>.jpg` (plantas). Cada envio é um commit,
+  então o histórico do GitHub guarda as versões antigas.
+- Só vai e vem o que mudou. Projeto apagado num aparelho é apagado nos outros.
+- **Conflito** (o mesmo projeto editado em dois aparelhos antes de sincronizar): nada se perde — a versão do GitHub fica
+  com o nome original e a deste aparelho vira uma cópia "(cópia deste aparelho)".
+- O token fica salvo só no aparelho. Para revogar, apague-o no GitHub.
+
 ## Como rodar
 
 ```bash

@@ -6,11 +6,11 @@ import { backupFileName, buildBackup, parseBackup, restoreBackup } from '../lib/
 import { pickBackupFile, saveBackupFile } from '../lib/backupIO';
 import { money } from '../lib/format';
 import { summarize } from '../lib/geometry';
-import { useStore } from '../lib/store';
+import { useStore, type SyncStatus } from '../lib/store';
 import type { Project } from '../lib/types';
 
 export default function Projects() {
-  const { projects, createProject, deleteProject, addProjects, settings } = useStore();
+  const { projects, createProject, deleteProject, addProjects, settings, sync, syncNow } = useStore();
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -85,9 +85,17 @@ export default function Projects() {
               <Button small variant="ghost" icon="⬇" title="Backup" disabled={busy} onPress={() => exportBackup(projects)} />
               <Button small variant="ghost" icon="⬆" title="Restaurar" disabled={busy} onPress={importBackup} />
             </View>
-            <Text style={[s.muted, { fontSize: 12, marginTop: 4 }]}>
-              Os projetos ficam salvos só neste aparelho. Faça backup para levar a outro aparelho ou enviar a um colega.
-            </Text>
+            {settings.github?.token ? (
+              <SyncBar repo={settings.github.repo} status={sync} onSync={syncNow} />
+            ) : (
+              <Text style={[s.muted, { fontSize: 12, marginTop: 4 }]}>
+                Os projetos ficam salvos só neste aparelho. Faça backup ou{' '}
+                <Text style={{ color: C.primaryDark, fontWeight: '700' }} onPress={() => router.push('/settings')}>
+                  sincronize com o GitHub
+                </Text>{' '}
+                para usar em outros aparelhos.
+              </Text>
+            )}
           </View>
         }
         ListEmptyComponent={<Text style={[s.muted, { textAlign: 'center', marginTop: 24 }]}>Nenhum projeto ainda.</Text>}
@@ -132,5 +140,48 @@ export default function Projects() {
         }}
       />
     </View>
+  );
+}
+
+function ago(ts: number) {
+  const min = Math.round((Date.now() - ts) / 60000);
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  return h < 24 ? `há ${h} h` : new Date(ts).toLocaleDateString('pt-BR');
+}
+
+function SyncBar({ repo, status, onSync }: { repo: string; status: SyncStatus; onSync: () => void }) {
+  const line = status.running
+    ? status.message
+    : status.error
+      ? 'Erro ao sincronizar'
+      : status.pending
+        ? 'Alterações aguardando envio…'
+        : status.lastSync
+          ? `${status.message ? status.message + ' · ' : ''}sincronizado ${ago(status.lastSync)}`
+          : 'Ainda não sincronizado';
+  return (
+    <Card style={{ marginTop: 8, padding: 12, borderColor: status.error ? C.danger : C.border }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontWeight: '700', color: C.text }} numberOfLines={1}>
+            ☁︎ GitHub · {repo}
+          </Text>
+          <Text style={[s.muted, { fontSize: 12, marginTop: 2 }]} numberOfLines={2}>
+            {line}
+          </Text>
+        </View>
+        <Button
+          small
+          variant="ghost"
+          icon="⟳"
+          title={status.running ? 'Aguarde' : 'Sincronizar'}
+          disabled={status.running}
+          onPress={onSync}
+        />
+      </View>
+      {status.error ? <Text style={{ color: C.danger, fontSize: 12, marginTop: 8 }}>{status.error}</Text> : null}
+    </Card>
   );
 }

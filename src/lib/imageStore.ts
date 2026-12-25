@@ -26,3 +26,9 @@ export async function deleteImage(ref: string) {
 export async function readImageBase64(ref: string): Promise<string> {
   return new File(ref).base64();
 }
+
+/** Referência local da imagem da planta, se ela já estiver neste aparelho. */
+export async function findImage(sheetId: string): Promise<string | null> {
+  const file = new File(Paths.document, `sheet-${sheetId}.jpg`);
+  return file.exists ? file.uri : null;
+}
