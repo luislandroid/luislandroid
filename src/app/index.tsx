@@ -1,14 +1,50 @@
 import { Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
-import { Button, C, Card, PromptModal, confirm, s } from '../components/ui';
+import { Button, C, Card, PromptModal, confirm, notify, s } from '../components/ui';
+import { backupFileName, buildBackup, parseBackup, restoreBackup } from '../lib/backup';
+import { pickBackupFile, saveBackupFile } from '../lib/backupIO';
 import { money } from '../lib/format';
 import { summarize } from '../lib/geometry';
 import { useStore } from '../lib/store';
+import type { Project } from '../lib/types';
 
 export default function Projects() {
-  const { projects, createProject, deleteProject, settings } = useStore();
+  const { projects, createProject, deleteProject, addProjects, settings } = useStore();
   const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const exportBackup = async (list: Project[]) => {
+    if (!list.length) return notify('Nada para exportar', 'Crie um projeto primeiro.');
+    setBusy(true);
+    try {
+      const backup = await buildBackup(list);
+      await saveBackupFile(backupFileName(list), JSON.stringify(backup));
+    } catch (e: any) {
+      notify('Não foi possível exportar', e?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importBackup = async () => {
+    try {
+      const text = await pickBackupFile();
+      if (!text) return;
+      setBusy(true);
+      const restored = await restoreBackup(parseBackup(text), new Set(projects.map((p) => p.id)));
+      addProjects(restored);
+      const copies = restored.filter((p) => p.name.endsWith('(restaurado)')).length;
+      notify(
+        `${restored.length} projeto(s) restaurado(s)`,
+        copies ? `${copies} já existia(m) neste aparelho e entrou(aram) como cópia "(restaurado)". Nada foi sobrescrito.` : undefined,
+      );
+    } catch (e: any) {
+      notify('Não foi possível restaurar', e?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <View style={{ flex: 1 }}>
@@ -44,7 +80,14 @@ export default function Projects() {
                 </Card>
               </Pressable>
             ) : null}
-            <Text style={s.h2}>Projetos</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={[s.h2, { flex: 1 }]}>Projetos</Text>
+              <Button small variant="ghost" icon="⬇" title="Backup" disabled={busy} onPress={() => exportBackup(projects)} />
+              <Button small variant="ghost" icon="⬆" title="Restaurar" disabled={busy} onPress={importBackup} />
+            </View>
+            <Text style={[s.muted, { fontSize: 12, marginTop: 4 }]}>
+              Os projetos ficam salvos só neste aparelho. Faça backup para levar a outro aparelho ou enviar a um colega.
+            </Text>
           </View>
         }
         ListEmptyComponent={<Text style={[s.muted, { textAlign: 'center', marginTop: 24 }]}>Nenhum projeto ainda.</Text>}
@@ -61,6 +104,9 @@ export default function Projects() {
                   </Text>
                   <Text style={{ marginTop: 6, fontWeight: '800', color: C.primary }}>{money(total)}</Text>
                 </View>
+                <Pressable hitSlop={10} disabled={busy} onPress={() => exportBackup([p])} style={{ marginRight: 16 }}>
+                  <Text style={{ color: C.navy, fontWeight: '700' }}>Exportar</Text>
+                </Pressable>
                 <Pressable
                   hitSlop={10}
                   onPress={async () => {

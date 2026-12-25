@@ -36,6 +36,18 @@ A versão web é publicada automaticamente no GitHub Pages a cada push:
 No iPhone, abra o link no Safari e toque em **Compartilhar → Adicionar à Tela de Início**. O app ganha ícone e abre em tela cheia.
 No Android, abra no Chrome e use o menu **⋮ → Adicionar à tela inicial**.
 
+## Backup dos projetos
+
+Os projetos ficam salvos só no aparelho (no navegador, no IndexedDB/localStorage). Na tela inicial:
+
+- **⬇ Backup** gera um arquivo `.json` com todos os projetos e as imagens das plantas. No iPhone abre a folha de compartilhar
+  (Salvar em Arquivos, AirDrop, WhatsApp, e-mail…); no computador, baixa o arquivo.
+- **Exportar** (em cada projeto) gera o mesmo arquivo só com aquele projeto — bom para mandar a um colega.
+- **⬆ Restaurar** lê um arquivo de backup e adiciona os projetos. Nada é sobrescrito: se o projeto já existir no aparelho,
+  entra como cópia "(restaurado)".
+
+Dica: se você usa o app pela tela de início do iPhone, faça backup de vez em quando — apagar os dados do Safari apaga os projetos.
+
 ## Como rodar
 
 ```bash

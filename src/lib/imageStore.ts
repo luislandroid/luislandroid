@@ -21,3 +21,8 @@ export async function deleteImage(ref: string) {
     // arquivo já removido
   }
 }
+
+/** Conteúdo da imagem em base64 (para o backup). */
+export async function readImageBase64(ref: string): Promise<string> {
+  return new File(ref).base64();
+}

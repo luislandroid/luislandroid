@@ -41,3 +41,9 @@ export async function deleteImage(ref: string) {
   cache.delete(ref);
   if (ref.startsWith('idb:')) await tx('readwrite', (s) => s.delete(ref));
 }
+
+/** Conteúdo da imagem em base64 (para o backup). */
+export async function readImageBase64(ref: string): Promise<string> {
+  const uri = await loadImageUri(ref);
+  return uri.startsWith('data:') ? uri.slice(uri.indexOf(',') + 1) : '';
+}

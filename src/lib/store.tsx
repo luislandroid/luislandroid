@@ -15,6 +15,7 @@ type Store = {
   createProject: (name: string, client?: string) => Project;
   updateProject: (id: string, fn: (p: Project) => Project) => void;
   deleteProject: (id: string) => void;
+  addProjects: (projects: Project[]) => void;
   saveSettings: (s: Settings) => void;
 };
 
@@ -93,14 +94,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const addProjects = useCallback((list: Project[]) => setProjects((ps) => [...list, ...ps]), []);
+
   const saveSettings = useCallback((s: Settings) => {
     setSettings(s);
     AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(s)).catch(() => {});
   }, []);
 
   const value = useMemo(
-    () => ({ loaded, projects, settings, createProject, updateProject, deleteProject, saveSettings }),
-    [loaded, projects, settings, createProject, updateProject, deleteProject, saveSettings],
+    () => ({ loaded, projects, settings, createProject, updateProject, deleteProject, addProjects, saveSettings }),
+    [loaded, projects, settings, createProject, updateProject, deleteProject, addProjects, saveSettings],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
