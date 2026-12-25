@@ -82,7 +82,8 @@ export type Tray = {
   id: string;
   sheetId: string;
   points: Point[];
-  source: 'manual' | 'ai';
+  /** manual = desenhada; ai = IA; color = detectada pela cor na planta. */
+  source: 'manual' | 'ai' | 'color';
 };
 
 export type RoutingSettings = {

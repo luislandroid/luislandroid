@@ -8,11 +8,13 @@ import { rescale, runAiLocate } from '../../lib/ai';
 import { qty, uid } from '../../lib/format';
 import { dist, distToSegment } from '../../lib/geometry';
 import { STATUS_LABEL, routeProject, snapOrtho, tagList, type CableRoute, type TagInfo } from '../../lib/routing';
+import { canReadPixels, readPixels } from '../../lib/pixels';
 import { normTag } from '../../lib/schedule';
+import { detectTrays, sampleColor } from '../../lib/trayDetect';
 import { useProject, useStore } from '../../lib/store';
 import type { Point, Project, Sheet } from '../../lib/types';
 
-type Tool = 'select' | 'place' | 'tray' | 'erase';
+type Tool = 'select' | 'place' | 'tray' | 'erase' | 'detect';
 
 export default function RoutingScreen() {
   const { projectId, sheet: sheetParam } = useLocalSearchParams<{ projectId: string; sheet?: string }>();
@@ -118,8 +120,37 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
     }
   };
 
+  const detectByColor = async (pt: Point) => {
+    if (!uri) return;
+    try {
+      const px = await readPixels(uri);
+      // A imagem guardada pode ter outro tamanho que o da planta (ex.: reduzida): converte o toque.
+      const f = px.width / sheet.width;
+      const color = sampleColor(px, { x: Math.round(pt.x * f), y: Math.round(pt.y * f) });
+      if (!color) return notify('Detectar eletrocalhas', 'Toque bem em cima do desenho de uma eletrocalha.');
+      const found = detectTrays(px, color).map((seg) => seg.map((q) => ({ x: q.x / f, y: q.y / f })));
+      if (!found.length)
+        return notify('Detectar eletrocalhas', 'Não achei trechos compridos dessa cor. Tente tocar em outro ponto do leito.');
+      update((p) => ({
+        ...p,
+        trays: [
+          ...(p.trays ?? []).filter((t) => !(t.sheetId === sheet.id && t.source === 'color')),
+          ...found.map((points) => ({ id: uid(), sheetId: sheet.id, points, source: 'color' as const })),
+        ],
+      }));
+      setTool('select');
+      notify('Detectar eletrocalhas', `${found.length} trecho(s) encontrados. As rotas passam a usar essas eletrocalhas; apague com ⌫ o que estiver errado.`);
+    } catch (e) {
+      notify('Detectar eletrocalhas', (e as Error).message);
+    }
+  };
+
   const onTap = (pt: Point, zoom: number) => {
     const tol = 16 / zoom;
+    if (tool === 'detect') {
+      detectByColor(pt);
+      return;
+    }
     if (tool === 'place') {
       if (tagInfo) placeTag(tagInfo, pt);
       else notify('Escolha um equipamento na lista.');
@@ -302,6 +333,8 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
         ? 'Toque nos pontos da eletrocalha existente (trechos ficam retos) e depois em Concluir.'
         : tool === 'erase'
           ? 'Toque numa eletrocalha desenhada para apagá-la.'
+          : tool === 'detect'
+            ? 'Toque em cima de uma eletrocalha desenhada na planta: todas da mesma cor serão encontradas.'
           : 'Toque num equipamento, num trecho ou escolha um cabo na lista.';
 
   return (
@@ -504,6 +537,18 @@ function SheetRouting({ project, sheet, update, onSelectSheet }: Props) {
             setSelEdge(null);
           }}
         />
+        {canReadPixels ? (
+          <ToolBtn
+            label="🎨 Detectar calhas"
+            active={tool === 'detect'}
+            onPress={() => {
+              setTool('detect');
+              setDraft([]);
+              setSelCable(null);
+              setSelEdge(null);
+            }}
+          />
+        ) : null}
         <ToolBtn
           label="⌫ Apagar calha"
           active={tool === 'erase'}

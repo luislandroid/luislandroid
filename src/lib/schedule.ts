@@ -227,18 +227,23 @@ function tagRegex(tag: string) {
   return new RegExp(`(?<![A-Z0-9])${chunks.join('[\\s\\-_./\\u0000]*')}(?![A-Z0-9])`, 'g');
 }
 
-/** TAG genérico de equipamento, usado quando ainda não há cable schedule: "MCC-01", "P-101A", "QDF-2". */
-const GENERIC_TAG = /(?<![A-Z0-9])[A-Z]{1,6}-[A-Z]?\d{1,4}[A-Z]?(?![A-Z0-9])/g;
+/**
+ * TAG genérico de equipamento, usado quando ainda não há cable schedule: "MCC-01", "P-101A",
+ * "STM-B-PJB-014", "STM-M-DCN-RCK-01". Segmentos separados por hífen, com pelo menos um dígito;
+ * números de desenho longos (carimbo) ficam de fora pelo tamanho.
+ */
+const GENERIC_TAG = /(?<![A-Z0-9-])[A-Z][A-Z0-9]{0,7}(?:-[A-Z0-9]{1,8}){1,4}(?![A-Z0-9-])/g;
 
 export type FoundTag = { tag: string; page: number; pos: Point };
 
 /**
- * Localiza TAGs nas linhas de texto do PDF. Quando o mesmo TAG aparece várias vezes, fica a
- * ocorrência mais "isolada" (o rótulo junto ao símbolo, e não uma tabela ou nota).
+ * Localiza TAGs nas linhas de texto do PDF. Quando o mesmo TAG aparece várias vezes (rótulo na
+ * planta e de novo numa tabela, legenda ou nota), fica a ocorrência mais perto dos equipamentos
+ * que aparecem uma vez só, que estão no desenho. Sem essa referência, fica a mais "isolada".
  */
 export function locateTags(items: TextItem[], tags: string[]): FoundTag[] {
   const lines = buildLines(items).map((l) => ({ ...l, upper: l.text.toUpperCase(), norm: normTag(l.text) }));
-  const best = new Map<string, { score: number; found: FoundTag }>();
+  const candidates = new Map<string, { score: number; found: FoundTag }[]>();
 
   const consider = (tag: string, line: (typeof lines)[number], start: number, end: number) => {
     const a = line.at[start];
@@ -249,8 +254,9 @@ export function locateTags(items: TextItem[], tags: string[]): FoundTag[] {
     const pos = { x: (a.x + b.x) / 2 + it.dy * line.h * 0.35, y: (a.y + b.y) / 2 - it.dx * line.h * 0.35 };
     const score = line.norm.length - normTag(tag).length;
     const k = normTag(tag);
-    const prev = best.get(k);
-    if (!prev || score < prev.score) best.set(k, { score, found: { tag, page: line.page, pos } });
+    const list = candidates.get(k) ?? [];
+    list.push({ score, found: { tag, page: line.page, pos } });
+    candidates.set(k, list);
   };
 
   if (tags.length) {
@@ -264,9 +270,27 @@ export function locateTags(items: TextItem[], tags: string[]): FoundTag[] {
       }
     }
   } else {
-    for (const line of lines) for (const m of line.upper.matchAll(GENERIC_TAG)) consider(m[0], line, m.index!, m.index! + m[0].length);
+    for (const line of lines)
+      for (const m of line.upper.matchAll(GENERIC_TAG))
+        if (/\d/.test(m[0]) && m[0].length <= 24) consider(m[0], line, m.index!, m.index! + m[0].length);
   }
-  return [...best.values()].map((b) => b.found);
+
+  // Referência: mediana (por página) das posições dos TAGs que aparecem uma vez só.
+  const anchors = new Map<number, Point[]>();
+  for (const list of candidates.values())
+    if (list.length === 1) anchors.set(list[0].found.page, [...(anchors.get(list[0].found.page) ?? []), list[0].found.pos]);
+  const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+  const centers = new Map(
+    [...anchors].filter(([, pts]) => pts.length >= 3).map(([page, pts]) => [page, { x: median(pts.map((p) => p.x)), y: median(pts.map((p) => p.y)) }]),
+  );
+  return [...candidates.values()].map((list) => {
+    const rank = (c: (typeof list)[number]) => {
+      const center = centers.get(c.found.page);
+      // A distância decide; o "isolamento" do texto só desempata.
+      return center ? Math.hypot(c.found.pos.x - center.x, c.found.pos.y - center.y) + c.score * 0.01 : c.score;
+    };
+    return list.reduce((a, b) => (rank(b) < rank(a) ? b : a)).found;
+  });
 }
 
 /**
