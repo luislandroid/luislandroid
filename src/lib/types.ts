@@ -96,4 +96,6 @@ export type RoutingSettings = {
 export type Settings = {
   apiKey: string;
   model: string;
+  /** Sincronização com um repositório privado do GitHub (token fica só neste aparelho). */
+  github?: { token: string; repo: string };
 };
